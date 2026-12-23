@@ -1,0 +1,21 @@
+# EXT3X settings for independent sampling. No weights or training data here.
+conditioning:
+  poro_center: 0.2041377425
+  poro_scale: 0.007874140142499986
+  poro_clip: 5.0   # Both the clipping limit and the normalized high reference.
+sampling:
+  n_steps: 1000
+  beta_start: 0.0001
+  beta_end: 0.02
+  eps_clip: 5.0
+  clamp_x: 15.0
+  t_cut: 600        # Active for i = 999 ... 600, inclusive, if w != 0.
+  threshold: 0.5
+seed_start: 2031101400
+seeds_per_target: 20
+targets:
+  # Requested in-domain control, not an archived EXT3X cohort.
+  ftb22: {phi: 0.2041, w: 0.0}
+  # EXT3X external targets. Preserve full precision internally.
+  cfb15: {phi: 0.1766301902, w: 0.0}
+  cfb13: {phi: 0.1288630009, w: 3.0}

@@ -289,6 +289,45 @@ manifests and output roots. In particular:
 - manuscript tables: `results/tables/`;
 - summary files: `results/results_summary.json`, `results/summary.json`, and `results/results_summary.csv`.
 
+## Optional: conditional difference guidance for Fontainebleau
+
+This sampling-only extension leaves the existing training, batch generation and evaluation commands unchanged. It measures the generator's response **before** porosity matching. It does not load or distribute historical Fontainebleau checkpoints.
+
+For the same latent `x_i`, timestep `i` and FiLM UNet, predict the noise at the target condition. Only when `w != 0` and `i >= 600`, also predict at the normalized upper limit `+5`:
+
+```text
+low     = clip((phi - 0.2041377425) / 0.007874140142499986, -5, +5)
+eps_low = UNet(x_i, i, low)
+eps     = eps_low + w * (eps_low - UNet(x_i, i, +5))  # guided steps only
+```
+
+Otherwise use `eps_low` alone. The upper reference is **not** the raw porosity 0.2041. Guidance operates on the first 400 reverse steps (999 through 600), before noise clipping. The sampler uses 1,000 linear beta steps from 0.0001 to 0.02, the frozen quantizer and decoder, and a fixed `P >= 0.5` mask. Neither adaptive quantile binarization nor TP-AQB is applied.
+
+| Target key | Porosity input | w | Interpretation |
+|---|---:|---:|---|
+| `cfb13` | 0.1288630009 | 3 | EXT3X difference guidance |
+| `cfb15` | 0.1766301902 | 0 | EXT3X target-only FiLM |
+| `ftb22` | 0.2041 | 0 | Independent in-domain control, not an archived EXT3X run |
+
+From the repository root, preview the plan without data, checkpoints or a GPU:
+
+```bash
+python scripts/sample_conditional_difference.py --target all --count 20 --dry-run
+```
+
+For actual sampling, use a **trusted, self-trained** 480³ Fontainebleau model in the repository's modular format: `vqvae_final.pth`, `unet_final.pth` and `latent_stats.npz` from the same run. The DDPM must have been trained with `--poro_center 0.2041377425 --poro_scale 0.007874140142499986 --poro_clip 5.0` and the schedule above. The existing `scripts/train_fontainebleau.py` accepts these flags; its defaults differ. Checkpoint metadata are checked, but cannot certify the input rock's identity. Do not rename historical V2 snapshots, substitute laboratory weights or change normalization only at inference. This port uses the repository's non-EMA quantizer and does not replay the historical training run or recover figure data.
+
+Compare one guided sample with ordinary FiLM at the same target and seed, using **new** output directories:
+
+```bash
+python scripts/sample_conditional_difference.py --ckpt-dir outputs/ftb_self_trained --target cfb13 --out outputs/cdg_guided
+python scripts/sample_conditional_difference.py --ckpt-dir outputs/ftb_self_trained --target cfb13 --film-only --out outputs/cdg_film
+```
+
+`--count` defaults to 1; use `--target all --count 20` for the full independent plan (seeds 2031101400–2031101419). Compare `phi_OFF` in each `response.csv` by `core` and `seed`. Each NPZ stores the probability field `prob`, binary mask `seg` and sampling metadata. With `w=0` there is no guidance contrast. Do not commit local checkpoints or outputs.
+
+Implementation: [sampling core](src/sampling/conditional_difference.py), [CLI](scripts/sample_conditional_difference.py) and [settings](configs/conditional_difference.yaml).
+
 ## Tests
 
 Install the lightweight test dependency and run:
